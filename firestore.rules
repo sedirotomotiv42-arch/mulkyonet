@@ -15,10 +15,40 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerifiedOwner(userId) {
+    function hasVerifiedEmail() {
       return isSignedIn()
         && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3
+        && request.auth.token.email.size() <= 200;
+    }
+
+    function normalizedEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isAdmin() {
+      return hasVerifiedEmail()
+        && normalizedEmail() == 'sedirotomotiv42@gmail.com';
+    }
+
+    function isAllowedUser() {
+      return isAdmin()
+        || (hasVerifiedEmail()
+            && exists(/databases/$(database)/documents/allowedUsers/$(normalizedEmail())));
+    }
+
+    function isVerifiedOwner(userId) {
+      return isAllowedUser()
         && request.auth.uid == userId;
+    }
+
+    function isValidEmailKey(key) {
+      return key is string
+        && key.size() >= 3
+        && key.size() <= 200
+        && key == key.lower()
+        && key.matches('^[^/\\s@]+@[^/\\s@]+\\.[^/\\s@]+$');
     }
 
     function isValidId(id) {
@@ -119,6 +149,45 @@ service cloud.firestore {
         && isBoundedMapList(data.notesSnapshot, 50)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidAllowedUser(data, emailKey) {
+      return isValidEmailKey(emailKey)
+        && data.email == emailKey
+        && isBoundedString(data.note, 0, 120)
+        && isValidId(data.addedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // /allowedUsers/{emailKey} (Admin-managed email allowlist)
+    // ------------------------------------------------------------------
+    match /allowedUsers/{emailKey} {
+      // Admin can check/list all allowed emails; verified users may only check their own entry.
+      allow get: if isAdmin()
+        || (hasVerifiedEmail() && isValidEmailKey(emailKey) && normalizedEmail() == emailKey);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidAllowedUser(incoming(), emailKey)
+        && incoming().addedBy == request.auth.uid
+        && incoming().keys().hasAll(['email', 'note', 'addedBy', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['email', 'note', 'addedBy', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidAllowedUser(incoming(), emailKey)
+        && incoming().email == existing().email
+        && incoming().addedBy == existing().addedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'updatedAt']);
+
+      allow delete: if isAdmin()
+        && isValidEmailKey(emailKey)
+        && emailKey != 'sedirotomotiv42@gmail.com';
     }
 
     // ------------------------------------------------------------------

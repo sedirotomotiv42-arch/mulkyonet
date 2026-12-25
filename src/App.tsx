@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   FileText,
   LogOut,
+  ShieldCheck,
   Upload,
 } from 'lucide-react';
 import { AppState, FormerTenant, NoteStatus, PromissoryNote, Property } from './types/domain';
@@ -17,7 +18,9 @@ import { buildSimpleExcelWorkbook, downloadExcelFile, downloadTextFile } from '.
 import { formatDateTR, vacateProperty } from './utils/format';
 import { FIREBASE_SETUP_GUIDE_MD } from './utils/setupGuide';
 import { auth } from './lib/firebase';
+import { isAdminEmail } from './lib/accessControl';
 import {
+  checkUserAllowed,
   createNoteCloud,
   createPropertyCloud,
   deleteFormerCloud,
@@ -25,6 +28,7 @@ import {
   deletePropertyCloud,
   ensureUserProfile,
   importStateToCloud,
+  subscribeSelfAllowed,
   subscribeUserState,
   updateNoteStatusCloud,
   updatePropertyCloud,
@@ -35,7 +39,8 @@ import { PropertyDetailView } from './components/PropertyDetailView';
 import { NotesView } from './components/NotesView';
 import { FormerTenantsView } from './components/FormerTenantsView';
 import { PrintStatementModal, PrintableStatement } from './components/PrintStatementModal';
-import { LoginScreen, VerifyEmailScreen } from './components/LoginScreen';
+import { LoginScreen, UnauthorizedScreen, VerifyEmailScreen } from './components/LoginScreen';
+import { AllowedUsersModal } from './components/AllowedUsersModal';
 
 const LEGACY_LOCAL_KEY = 'mulkyonet_simple_v1';
 
@@ -62,6 +67,9 @@ function readLegacyLocalState(): AppState | null {
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [accessState, setAccessState] = useState<'idle' | 'checking' | 'allowed' | 'denied'>('idle');
+  const [rejectedEmail, setRejectedEmail] = useState<string | null>(null);
+  const [usersModalOpen, setUsersModalOpen] = useState(false);
   const [cloudLoaded, setCloudLoaded] = useState(false);
 
   const [state, setState] = useState<AppState>(() => createBlankState());
@@ -91,15 +99,57 @@ export default function App() {
       if (!nextUser) {
         setState(createBlankState());
         setCloudLoaded(false);
+        setAccessState('idle');
+        setUsersModalOpen(false);
         setView('home');
         setSelectedPropertyId(null);
+      } else {
+        setRejectedEmail(null);
       }
     });
     return unsub;
   }, []);
 
-  // Firestore real-time sync gated on verified user
-  const uid = user?.emailVerified ? user.uid : null;
+  // Allowlist gate for verified users (runs BEFORE attaching any data listeners)
+  const verifiedUid = user?.emailVerified ? user.uid : null;
+  const verifiedEmail = user?.emailVerified ? (user.email ?? '') : '';
+  useEffect(() => {
+    if (!authReady || !verifiedUid || !user) return;
+    let cancelled = false;
+    setAccessState('checking');
+
+    void checkUserAllowed(user).then((allowed) => {
+      if (cancelled) return;
+      if (allowed) {
+        setAccessState('allowed');
+      } else {
+        setAccessState('denied');
+        setRejectedEmail(verifiedEmail || 'Bu hesap');
+        void signOut(auth);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, verifiedUid, verifiedEmail, user]);
+
+  // Real-time revocation watcher for non-admin allowed users
+  useEffect(() => {
+    if (accessState !== 'allowed' || !verifiedEmail || isAdminEmail(verifiedEmail)) return;
+    return subscribeSelfAllowed(verifiedEmail, (stillAllowed) => {
+      if (!stillAllowed) {
+        setAccessState('denied');
+        setRejectedEmail(verifiedEmail);
+        setCloudLoaded(false);
+        setState(createBlankState());
+        void signOut(auth);
+      }
+    });
+  }, [accessState, verifiedEmail]);
+
+  // Firestore real-time sync gated strictly on verified + allowlisted user
+  const uid = accessState === 'allowed' ? verifiedUid : null;
   useEffect(() => {
     if (!authReady || !uid || !user) return;
     loadedPartsRef.current = { props: false, notes: false, former: false };
@@ -175,6 +225,18 @@ export default function App() {
     );
   }
 
+  if (rejectedEmail) {
+    return (
+      <UnauthorizedScreen
+        email={rejectedEmail}
+        onReturn={() => {
+          setRejectedEmail(null);
+          setAccessState('idle');
+        }}
+      />
+    );
+  }
+
   if (!user) {
     return <LoginScreen />;
   }
@@ -191,6 +253,15 @@ export default function App() {
     );
   }
 
+  if (accessState !== 'allowed') {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-sm text-slate-500">
+        Yetki kontrol ediliyor…
+      </div>
+    );
+  }
+
+  const isAdmin = isAdminEmail(user.email);
   const activeUid = user.uid;
   const selectedProperty = selectedPropertyId
     ? state.properties.find((p) => p.id === selectedPropertyId) ?? null
@@ -431,6 +502,17 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setUsersModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-slate-800 bg-white border border-slate-300 rounded-md hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+              >
+                <ShieldCheck className="w-4 h-4 text-slate-700" />
+                <span className="hidden sm:inline">Kullanıcılar</span>
+              </button>
+            )}
+
             <div className="relative" ref={menuRef}>
               <button
                 type="button"
@@ -610,6 +692,14 @@ export default function App() {
 
       {printData && (
         <PrintStatementModal data={printData} onClose={() => setPrintData(null)} />
+      )}
+
+      {isAdmin && usersModalOpen && (
+        <AllowedUsersModal
+          adminUid={activeUid}
+          onClose={() => setUsersModalOpen(false)}
+          onToast={showToast}
+        />
       )}
     </div>
   );

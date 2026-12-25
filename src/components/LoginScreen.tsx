@@ -7,7 +7,7 @@ import {
   signInWithPopup,
   signOut,
 } from 'firebase/auth';
-import { Cloud, FileText, LogOut, RefreshCw } from 'lucide-react';
+import { Cloud, FileText, LogOut, RefreshCw, ShieldAlert } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
 import { downloadTextFile } from '../utils/excelExport';
 import { FIREBASE_SETUP_GUIDE_MD } from '../utils/setupGuide';
@@ -87,7 +87,8 @@ export const LoginScreen: React.FC = () => {
           </div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">MülkYönet</h1>
           <p className="text-sm text-slate-500">
-            Verileriniz güvenle bulutta saklanır ve tüm cihazlardan erişebilirsiniz.
+            Özel kullanım içindir. Yalnızca yönetici tarafından izin verilen e-posta adresleri giriş
+            yapabilir.
           </p>
         </div>
 
@@ -250,3 +251,37 @@ export const VerifyEmailScreen: React.FC<VerifyEmailScreenProps> = ({ user, onRe
     </div>
   );
 };
+
+interface UnauthorizedScreenProps {
+  email: string;
+  onReturn: () => void;
+}
+
+export const UnauthorizedScreen: React.FC<UnauthorizedScreenProps> = ({ email, onReturn }) => {
+  return (
+    <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      <div className="w-full max-w-sm bg-white border border-red-200 rounded-xl shadow-xs p-7 space-y-4 text-center">
+        <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-red-50 text-red-700 mx-auto">
+          <ShieldAlert className="w-6 h-6" />
+        </div>
+        <h1 className="text-xl font-bold text-slate-900">Yetkisiz Giriş</h1>
+        <p className="text-sm text-slate-600 leading-relaxed">
+          <strong className="text-slate-900 break-all">{email}</strong> adresi bu uygulamaya giriş
+          için yetkilendirilmemiş. Erişim izni almak için sistem yöneticisinden e-posta adresinizi
+          eklemesini isteyin.
+        </p>
+        <div className="pt-2">
+          <button
+            type="button"
+            onClick={onReturn}
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium text-white bg-slate-900 rounded-md hover:bg-slate-800 cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            Giriş Ekranına Dön
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+

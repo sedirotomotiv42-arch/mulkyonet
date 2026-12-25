@@ -24,6 +24,12 @@ import {
   RentPeriodRow,
 } from '../types/domain';
 import { OperationType, db, handleFirestoreError } from './firebase';
+import {
+  isAdminEmail,
+  isValidEmail,
+  normalizeEmail,
+  sanitizeAccessNote,
+} from './accessControl';
 
 const VALID_PROP_TYPES: PropertyType[] = ['Daire', 'İşyeri', 'Depo', 'Diğer'];
 const VALID_PROP_STATUS: PropertyStatus[] = ['Dolu', 'Boş'];
@@ -451,3 +457,118 @@ export async function importStateToCloud(uid: string, source: AppState): Promise
     handleFirestoreError(error, OperationType.WRITE, basePath);
   }
 }
+
+export interface AllowedUserRecord {
+  email: string;
+  note: string;
+  addedBy: string;
+  createdAtMs: number;
+}
+
+export async function checkUserAllowed(user: User): Promise<boolean> {
+  const email = normalizeEmail(user.email);
+  if (!isValidEmail(email)) return false;
+  if (isAdminEmail(email)) return true;
+  const path = `allowedUsers/${email}`;
+  try {
+    const snap = await getDoc(doc(db, 'allowedUsers', email));
+    return snap.exists();
+  } catch (error) {
+    console.warn('Allowlist check denied for', path, error);
+    return false;
+  }
+}
+
+export function subscribeSelfAllowed(
+  emailRaw: string,
+  onAllowedChange: (allowed: boolean) => void
+): () => void {
+  const email = normalizeEmail(emailRaw);
+  if (isAdminEmail(email)) {
+    onAllowedChange(true);
+    return () => {};
+  }
+  if (!isValidEmail(email)) {
+    onAllowedChange(false);
+    return () => {};
+  }
+  return onSnapshot(
+    doc(db, 'allowedUsers', email),
+    (snap) => {
+      onAllowedChange(snap.exists());
+    },
+    () => {
+      onAllowedChange(false);
+    }
+  );
+}
+
+export function subscribeAllowedUsers(
+  onUpdate: (items: AllowedUserRecord[]) => void,
+  onError: (err: Error) => void
+): () => void {
+  const path = 'allowedUsers';
+  return onSnapshot(
+    query(collection(db, path), limit(100)),
+    (snap) => {
+      const items: AllowedUserRecord[] = snap.docs
+        .map((d) => {
+          const data = d.data();
+          const ts = data.createdAt as { toMillis?: () => number } | undefined;
+          return {
+            email: normalizeEmail(String(data.email ?? d.id)),
+            note: sanitizeAccessNote(String(data.note ?? '')),
+            addedBy: String(data.addedBy ?? ''),
+            createdAtMs: ts && typeof ts.toMillis === 'function' ? ts.toMillis() : 0,
+          };
+        })
+        .sort((a, b) => a.email.localeCompare(b.email, 'tr'));
+      onUpdate(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped as Error);
+      }
+    }
+  );
+}
+
+export async function addAllowedUserCloud(
+  adminUid: string,
+  rawEmail: string,
+  rawNote: string
+): Promise<void> {
+  const email = normalizeEmail(rawEmail);
+  if (!isValidEmail(email)) {
+    throw new Error('Geçerli bir e-posta adresi girin.');
+  }
+  if (isAdminEmail(email)) {
+    throw new Error('Yönetici adresi zaten kalıcı olarak yetkilidir.');
+  }
+  const path = `allowedUsers/${email}`;
+  try {
+    await setDoc(doc(db, 'allowedUsers', email), {
+      email,
+      note: sanitizeAccessNote(rawNote),
+      addedBy: adminUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function removeAllowedUserCloud(rawEmail: string): Promise<void> {
+  const email = normalizeEmail(rawEmail);
+  if (!isValidEmail(email) || isAdminEmail(email)) return;
+  const path = `allowedUsers/${email}`;
+  try {
+    await deleteDoc(doc(db, 'allowedUsers', email));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
