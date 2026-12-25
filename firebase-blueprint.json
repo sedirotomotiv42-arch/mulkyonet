@@ -1,0 +1,315 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account profile storing isolated owner info.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "Property": {
+      "title": "Property",
+      "description": "A rental property owned by the user with active tenant details, bounded rent payments, fixtures, and expenses.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "type": {
+          "type": "string",
+          "enum": ["Daire", "İşyeri", "Depo", "Diğer"]
+        },
+        "address": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Dolu", "Boş"]
+        },
+        "tenantName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "tenantPhone": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "tenantIdNo": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "leaseStart": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "leaseEnd": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "monthlyRent": {
+          "type": "number"
+        },
+        "deposit": {
+          "type": "number"
+        },
+        "tenantNote": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "payments": {
+          "type": "array",
+          "description": "Bounded up to 120 rent period rows."
+        },
+        "fixtures": {
+          "type": "array",
+          "description": "Bounded up to 50 fixture items."
+        },
+        "expenses": {
+          "type": "array",
+          "description": "Bounded up to 100 expense items."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "type",
+        "address",
+        "status",
+        "tenantName",
+        "tenantPhone",
+        "tenantIdNo",
+        "leaseStart",
+        "leaseEnd",
+        "monthlyRent",
+        "deposit",
+        "tenantNote",
+        "payments",
+        "fixtures",
+        "expenses",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PromissoryNote": {
+      "title": "PromissoryNote",
+      "description": "A promissory note tied to a user property.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "propertyId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tenantName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "serialNo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "issueDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "amount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Bekliyor", "Ödendi", "Karşılıksız"]
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "propertyId",
+        "tenantName",
+        "serialNo",
+        "issueDate",
+        "dueDate",
+        "amount",
+        "status",
+        "note",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FormerTenant": {
+      "title": "FormerTenant",
+      "description": "Archived record of a vacated tenant moved when emptying a property.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "propertyId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "propertyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "tenantName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "tenantPhone": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "tenantIdNo": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "leaseStart": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "vacatedDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "monthlyRent": {
+          "type": "number"
+        },
+        "deposit": {
+          "type": "number"
+        },
+        "totalAccrued": {
+          "type": "number"
+        },
+        "totalPaid": {
+          "type": "number"
+        },
+        "remainingDebt": {
+          "type": "number"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "paymentsSnapshot": {
+          "type": "array",
+          "description": "Bounded up to 120 payment rows snapshot."
+        },
+        "notesSnapshot": {
+          "type": "array",
+          "description": "Bounded up to 50 promissory notes snapshot."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "propertyId",
+        "propertyName",
+        "tenantName",
+        "tenantPhone",
+        "tenantIdNo",
+        "leaseStart",
+        "vacatedDate",
+        "monthlyRent",
+        "deposit",
+        "totalAccrued",
+        "totalPaid",
+        "remainingDebt",
+        "note",
+        "paymentsSnapshot",
+        "notesSnapshot",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only private user profile document."
+    },
+    "/users/{userId}/properties/{propertyId}": {
+      "schema": { "$ref": "#/entities/Property" },
+      "description": "User-isolated rental properties with bounded payments, fixtures, and expenses arrays."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/PromissoryNote" },
+      "description": "User-isolated promissory notes linked to an existing property."
+    },
+    "/users/{userId}/formerTenants/{formerId}": {
+      "schema": { "$ref": "#/entities/FormerTenant" },
+      "description": "User-isolated archive of vacated tenants."
+    }
+  }
+}

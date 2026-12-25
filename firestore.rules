@@ -1,0 +1,268 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global Helpers
+    // ------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidNumber(val) {
+      return (val is int || val is float) && val >= 0 && val <= 1000000000;
+    }
+
+    function isBoundedMapList(val, maxLen) {
+      return val is list
+        && val.size() <= maxLen
+        && (val.size() == 0 || val[0] is map);
+    }
+
+    // ------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // ------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isBoundedString(data.email, 3, 200)
+        && isBoundedString(data.displayName, 0, 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProperty(data, userId) {
+      return data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isBoundedString(data.name, 1, 100)
+        && data.type in ['Daire', 'İşyeri', 'Depo', 'Diğer']
+        && isBoundedString(data.address, 0, 300)
+        && data.status in ['Dolu', 'Boş']
+        && isBoundedString(data.tenantName, 0, 150)
+        && isBoundedString(data.tenantPhone, 0, 50)
+        && isBoundedString(data.tenantIdNo, 0, 50)
+        && isBoundedString(data.leaseStart, 0, 20)
+        && isBoundedString(data.leaseEnd, 0, 20)
+        && isValidNumber(data.monthlyRent)
+        && isValidNumber(data.deposit)
+        && isBoundedString(data.tenantNote, 0, 1000)
+        && isBoundedMapList(data.payments, 120)
+        && isBoundedMapList(data.fixtures, 50)
+        && isBoundedMapList(data.expenses, 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPromissoryNote(data, userId) {
+      return data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isValidId(data.propertyId)
+        && isBoundedString(data.tenantName, 0, 150)
+        && isBoundedString(data.serialNo, 1, 60)
+        && isBoundedString(data.issueDate, 0, 20)
+        && isBoundedString(data.dueDate, 0, 20)
+        && isValidNumber(data.amount)
+        && data.status in ['Bekliyor', 'Ödendi', 'Karşılıksız']
+        && isBoundedString(data.note, 0, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFormerTenant(data, userId) {
+      return data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isValidId(data.propertyId)
+        && isBoundedString(data.propertyName, 1, 100)
+        && isBoundedString(data.tenantName, 1, 150)
+        && isBoundedString(data.tenantPhone, 0, 50)
+        && isBoundedString(data.tenantIdNo, 0, 50)
+        && isBoundedString(data.leaseStart, 0, 20)
+        && isBoundedString(data.vacatedDate, 0, 20)
+        && isValidNumber(data.monthlyRent)
+        && isValidNumber(data.deposit)
+        && isValidNumber(data.totalAccrued)
+        && isValidNumber(data.totalPaid)
+        && isValidNumber(data.remainingDebt)
+        && isBoundedString(data.note, 0, 1000)
+        && isBoundedMapList(data.paymentsSnapshot, 120)
+        && isBoundedMapList(data.notesSnapshot, 50)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // /users/{userId} (PII isolated strictly to verified owner)
+    // ------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().keys().hasAll(['ownerId', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['ownerId', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+
+      allow delete: if false;
+
+      // ----------------------------------------------------------------
+      // /users/{userId}/properties/{propertyId}
+      // ----------------------------------------------------------------
+      match /properties/{propertyId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(propertyId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(propertyId)
+          && isValidProperty(incoming(), userId)
+          && incoming().keys().hasAll([
+            'ownerId', 'name', 'type', 'address', 'status',
+            'tenantName', 'tenantPhone', 'tenantIdNo', 'leaseStart', 'leaseEnd',
+            'monthlyRent', 'deposit', 'tenantNote',
+            'payments', 'fixtures', 'expenses', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'name', 'type', 'address', 'status',
+            'tenantName', 'tenantPhone', 'tenantIdNo', 'leaseStart', 'leaseEnd',
+            'monthlyRent', 'deposit', 'tenantNote',
+            'payments', 'fixtures', 'expenses', 'createdAt', 'updatedAt'
+          ])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(propertyId)
+          && isValidProperty(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'type', 'address', 'status',
+            'tenantName', 'tenantPhone', 'tenantIdNo', 'leaseStart', 'leaseEnd',
+            'monthlyRent', 'deposit', 'tenantNote',
+            'payments', 'fixtures', 'expenses', 'updatedAt'
+          ]);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(propertyId);
+      }
+
+      // ----------------------------------------------------------------
+      // /users/{userId}/notes/{noteId}
+      // ----------------------------------------------------------------
+      match /notes/{noteId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(noteId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(noteId)
+          && isValidPromissoryNote(incoming(), userId)
+          && incoming().keys().hasAll([
+            'ownerId', 'propertyId', 'tenantName', 'serialNo',
+            'issueDate', 'dueDate', 'amount', 'status', 'note',
+            'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'propertyId', 'tenantName', 'serialNo',
+            'issueDate', 'dueDate', 'amount', 'status', 'note',
+            'createdAt', 'updatedAt'
+          ])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId)/properties/$(incoming().propertyId));
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(noteId)
+          && isValidPromissoryNote(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().propertyId == existing().propertyId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'tenantName', 'serialNo', 'issueDate', 'dueDate', 'amount', 'status', 'note', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(noteId);
+      }
+
+      // ----------------------------------------------------------------
+      // /users/{userId}/formerTenants/{formerId}
+      // ----------------------------------------------------------------
+      match /formerTenants/{formerId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(formerId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(formerId)
+          && isValidFormerTenant(incoming(), userId)
+          && incoming().keys().hasAll([
+            'ownerId', 'propertyId', 'propertyName', 'tenantName', 'tenantPhone',
+            'tenantIdNo', 'leaseStart', 'vacatedDate', 'monthlyRent', 'deposit',
+            'totalAccrued', 'totalPaid', 'remainingDebt', 'note',
+            'paymentsSnapshot', 'notesSnapshot', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'propertyId', 'propertyName', 'tenantName', 'tenantPhone',
+            'tenantIdNo', 'leaseStart', 'vacatedDate', 'monthlyRent', 'deposit',
+            'totalAccrued', 'totalPaid', 'remainingDebt', 'note',
+            'paymentsSnapshot', 'notesSnapshot', 'createdAt', 'updatedAt'
+          ])
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(formerId)
+          && isValidFormerTenant(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'updatedAt']);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(formerId);
+      }
+    }
+  }
+}

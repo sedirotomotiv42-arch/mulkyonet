@@ -1,0 +1,6 @@
+{
+  "name": "MülkYönet — Gayrimenkul, Kira & Senet Yönetim Sistemi",
+  "description": "200 gayrimenkulü kapsayan profesyonel kira takibi, senetle otomatik FIFO mahsup, kiracı geçmişi, raporlama ve 18 sayfalık Excel (.xlsx) / VBA / Google Takvim dışa aktarım sistemi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
