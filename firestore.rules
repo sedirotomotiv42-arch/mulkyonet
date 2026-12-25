@@ -131,6 +131,7 @@ service cloud.firestore {
       allow create: if isVerifiedOwner(userId)
         && isValidId(userId)
         && isValidUserProfile(incoming(), userId)
+        && incoming().email == request.auth.token.email
         && incoming().keys().hasAll(['ownerId', 'email', 'displayName', 'createdAt', 'updatedAt'])
         && incoming().keys().hasOnly(['ownerId', 'email', 'displayName', 'createdAt', 'updatedAt'])
         && incoming().createdAt == request.time
@@ -140,6 +141,7 @@ service cloud.firestore {
         && isValidId(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().ownerId == existing().ownerId
+        && (incoming().email == existing().email || incoming().email == request.auth.token.email)
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
@@ -257,6 +259,7 @@ service cloud.firestore {
           && isValidId(formerId)
           && isValidFormerTenant(incoming(), userId)
           && incoming().ownerId == existing().ownerId
+          && incoming().propertyId == existing().propertyId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
           && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'updatedAt']);

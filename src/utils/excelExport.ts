@@ -22,10 +22,19 @@ function escapeSheetRef(name: string): string {
   return `'${name.replace(/'/g, "''")}'`;
 }
 
+function safeCellText(val: string | undefined | null): string {
+  const s = String(val ?? '');
+  if (!s || s === '-') return s;
+  if (/^[=+\-@\t\r]/.test(s)) {
+    return `'${s}`;
+  }
+  return s;
+}
+
 function setLink(ws: XLSX.WorkSheet, cellAddr: string, targetSheet: string, text: string) {
   ws[cellAddr] = {
     t: 's',
-    v: text,
+    v: safeCellText(text),
     l: {
       Target: `#${escapeSheetRef(targetSheet)}!A1`,
       Tooltip: `${targetSheet} sayfasına git`,
@@ -40,18 +49,18 @@ function buildPropertySheet(prop: Property, state: AppState): {
 } {
   const rows: (string | number | null)[][] = [];
   // Row 1: Property title
-  rows.push([`${prop.name} — ${prop.type}${prop.address ? ` (${prop.address})` : ''}`]);
+  rows.push([safeCellText(`${prop.name} — ${prop.type}${prop.address ? ` (${prop.address})` : ''}`)]);
   // Row 2: Back link + macro placeholder row
   rows.push(['← Ana Sayfa', '', '', '', '', '', '', '', '']);
   // Row 3: spacer
   rows.push(['']);
   // Rows 4-7: Tenant & lease info (directly editable!)
   rows.push(['Durum', prop.status, '', '', 'Başlangıç', formatDateTR(prop.leaseStart), '', '', '']);
-  rows.push(['Kiracı Adı', prop.tenantName, '', '', 'Bitiş', formatDateTR(prop.leaseEnd), '', '', '']);
-  rows.push(['Telefon', prop.tenantPhone, '', '', 'Aylık Kira', prop.monthlyRent || 0, '', '', '']);
-  rows.push(['T.C. / Vergi No', prop.tenantIdNo, '', '', 'Depozito', prop.deposit || 0, '', '', '']);
+  rows.push(['Kiracı Adı', safeCellText(prop.tenantName), '', '', 'Bitiş', formatDateTR(prop.leaseEnd), '', '', '']);
+  rows.push(['Telefon', safeCellText(prop.tenantPhone), '', '', 'Aylık Kira', prop.monthlyRent || 0, '', '', '']);
+  rows.push(['T.C. / Vergi No', safeCellText(prop.tenantIdNo), '', '', 'Depozito', prop.deposit || 0, '', '', '']);
   // Row 8: Note
-  rows.push(['Not', prop.tenantNote || '', '', '', '', '', '', '', '']);
+  rows.push(['Not', safeCellText(prop.tenantNote), '', '', '', '', '', '', '']);
   // Row 9: spacer
   rows.push(['']);
   // Rows 10-11: Live summary formulas (filled below)
@@ -79,15 +88,15 @@ function buildPropertySheet(prop: Property, state: AppState): {
   const blankExtra = 6; // Ready-to-type blank rows for manual entry!
   for (const p of existingPayments) {
     rows.push([
-      p.label,
+      safeCellText(p.label),
       formatDateTR(p.dueDate),
       p.amount,
       p.paidAmount,
       Math.max(0, p.amount - p.paidAmount),
-      p.paymentMethod || '',
+      safeCellText(p.paymentMethod || ''),
       p.paymentDate ? formatDateTR(p.paymentDate) : '',
       computeRowStatus(p),
-      p.note || '',
+      safeCellText(p.note),
     ]);
   }
   for (let i = 0; i < blankExtra; i++) {
@@ -104,12 +113,12 @@ function buildPropertySheet(prop: Property, state: AppState): {
   const propNotes = state.notes.filter((n) => n.propertyId === prop.id);
   for (const n of propNotes) {
     rows.push([
-      n.serialNo,
+      safeCellText(n.serialNo),
       formatDateTR(n.issueDate),
       formatDateTR(n.dueDate),
       n.amount,
       n.status,
-      n.note || '',
+      safeCellText(n.note),
     ]);
   }
   for (let i = 0; i < 3; i++) rows.push(['', '', '', '', '', '']);
@@ -120,7 +129,7 @@ function buildPropertySheet(prop: Property, state: AppState): {
   rows.push(['DEMİRBAŞLAR']);
   rows.push(['Demirbaş Adı', 'Adet', 'Tarih', 'Durum / Not']);
   for (const f of prop.fixtures) {
-    rows.push([f.name, f.quantity, f.date ? formatDateTR(f.date) : '', f.note || '']);
+    rows.push([safeCellText(f.name), f.quantity, f.date ? formatDateTR(f.date) : '', safeCellText(f.note)]);
   }
   for (let i = 0; i < 3; i++) rows.push(['', '', '', '']);
 
@@ -131,7 +140,7 @@ function buildPropertySheet(prop: Property, state: AppState): {
   rows.push(['Tarih', 'Açıklama', 'Tutar', 'Not']);
   const expStartRow = rows.length + 1;
   for (const e of prop.expenses) {
-    rows.push([formatDateTR(e.date), e.description, e.amount, e.note || '']);
+    rows.push([formatDateTR(e.date), safeCellText(e.description), e.amount, safeCellText(e.note)]);
   }
   for (let i = 0; i < 3; i++) rows.push(['', '', '', '']);
   const expEndRow = expStartRow + prop.expenses.length + 3 - 1;
@@ -208,10 +217,10 @@ export function buildSimpleExcelWorkbook(state: AppState): XLSX.WorkBook {
   for (const prop of state.properties) {
     const sum = computePropertySummary(prop, state.notes);
     anaRows.push([
-      prop.name,
-      prop.tenantName || '',
-      prop.tenantPhone || '',
-      sum.currentPeriodLabel,
+      safeCellText(prop.name),
+      safeCellText(prop.tenantName),
+      safeCellText(prop.tenantPhone),
+      safeCellText(sum.currentPeriodLabel),
       prop.monthlyRent || 0,
       sum.totalPaid,
       sum.remainingDebt,
@@ -275,14 +284,14 @@ export function buildSimpleExcelWorkbook(state: AppState): XLSX.WorkBook {
   for (const n of state.notes) {
     const pName = state.properties.find((p) => p.id === n.propertyId)?.name ?? '';
     sntRows.push([
-      pName,
-      n.tenantName,
-      n.serialNo,
+      safeCellText(pName),
+      safeCellText(n.tenantName),
+      safeCellText(n.serialNo),
       formatDateTR(n.issueDate),
       formatDateTR(n.dueDate),
       n.amount,
       n.status,
-      n.note || '',
+      safeCellText(n.note),
     ]);
   }
   for (let i = 0; i < 8; i++) sntRows.push(['', '', '', '', '', '', '', '']);
@@ -319,14 +328,14 @@ export function buildSimpleExcelWorkbook(state: AppState): XLSX.WorkBook {
   ];
   for (const f of state.formerTenants) {
     eskRows.push([
-      f.propertyName,
-      f.tenantName,
-      f.tenantPhone,
+      safeCellText(f.propertyName),
+      safeCellText(f.tenantName),
+      safeCellText(f.tenantPhone),
       formatDateTR(f.leaseStart),
       formatDateTR(f.vacatedDate),
       f.totalPaid,
       f.remainingDebt,
-      f.note || '',
+      safeCellText(f.note),
     ]);
   }
   for (let i = 0; i < 6; i++) eskRows.push(['', '', '', '', '', '', '', '']);

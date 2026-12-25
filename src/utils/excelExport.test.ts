@@ -66,3 +66,17 @@ test('buildSimpleExcelWorkbook produces clickable ANA SAYFA, SENET TAKİP, ESKİ
   const blankWb = buildSimpleExcelWorkbook(createBlankState());
   assert.deepEqual(blankWb.SheetNames, [...SIMPLE_CORE_SHEETS]);
 });
+
+test('buildSimpleExcelWorkbook neutralizes formula-like user text in exported cells', () => {
+  const state = createDemoState();
+  state.properties[0].tenantName = '=SUM(1,1)';
+  state.properties[0].tenantNote = '+CMD|test';
+  state.notes[0].note = '@malicious';
+  const wb = buildSimpleExcelWorkbook(state);
+  const propSheet = wb.Sheets['Daire 001'];
+  assert.equal(propSheet['B5'].v, "'=SUM(1,1)");
+  assert.equal(propSheet['B8'].v, "'+CMD|test");
+  const sntSheet = wb.Sheets['SENET TAKİP'];
+  assert.equal(sntSheet['H6'].v, "'@malicious");
+});
+
